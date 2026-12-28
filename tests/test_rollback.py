@@ -35,8 +35,12 @@ def test_docker_rollback_runs_previous_tag(monkeypatch, tmp_path):
         return True  # previous image exists, rm succeeds, run succeeds
 
     monkeypatch.setattr(rollback, "run_remote", fake_run_remote)
+    monkeypatch.setattr(rollback, "release_of", lambda client, image: "20260101-000000-aaaa111")
+    recorded = []
+    monkeypatch.setattr(rollback, "record", lambda *args: recorded.append(args[1:]))
 
     assert rollback.rollback() is True
+    assert recorded == [("/home/user/apps/", "myapp", "rollback", "20260101-000000-aaaa111")]
     assert "docker image inspect myapp:previous" in ran_commands[0]
     assert any("docker run -d --name myapp" in c and "myapp:previous" in c for c in ran_commands)
 

@@ -13,7 +13,7 @@ from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigMissingException
 
 from app.paths import resource_path
-from app.releases import new_release_id
+from app.releases import new_release_id, record
 from app.vps import establish_ssh_connection, run_remote
 
 
@@ -72,6 +72,7 @@ def run_container():
         print("An error occurred starting the Docker container")
         return False
 
+    record(client, path_for_project, project_name, "run", release)
     print(f"Started release {release}")
     return release
 
