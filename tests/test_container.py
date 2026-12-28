@@ -1,0 +1,34 @@
+from unittest.mock import MagicMock
+
+from app import container
+
+CONF = """
+core {
+    project_name = "myapp"
+    path_for_project = "/home/user/apps/"
+    port = 3000
+}
+"""
+
+
+def setup(monkeypatch, tmp_path, run_remote):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "deployctl.conf").write_text(CONF)
+    monkeypatch.setattr(container, "establish_ssh_connection", lambda: MagicMock())
+    monkeypatch.setattr(container, "new_release_id", lambda: "20260102-030405-abc1234")
+    monkeypatch.setattr(container, "run_remote", run_remote)
+
+
+def test_build_tags_the_image_with_latest_and_the_release(monkeypatch, tmp_path):
+    ran = []
+    setup(monkeypatch, tmp_path, lambda client, cmd: ran.append(cmd) or True)
+
+    assert container.run_container() == "20260102-030405-abc1234"
+    build = next(cmd for cmd in ran if "docker build" in cmd)
+    assert "-t myapp:latest -t myapp:20260102-030405-abc1234" in build
+
+
+def test_failed_build_returns_false(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path, lambda client, cmd: "docker build" not in cmd)
+
+    assert container.run_container() is False

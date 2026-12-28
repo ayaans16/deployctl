@@ -13,6 +13,7 @@ from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigMissingException
 
 from app.paths import resource_path
+from app.releases import new_release_id
 from app.vps import establish_ssh_connection, run_remote
 
 
@@ -38,6 +39,7 @@ def load_config():
     return project_name, path_for_project, port
 
 def run_container():
+    """returns the new release id on success, False on failure"""
     loaded = load_config()
     if loaded is None:
         return False
@@ -54,7 +56,9 @@ def run_container():
     run_remote(client, f'bash -c "docker tag {project_name}:latest {project_name}:previous || true"')
 
     # assumption is a Dockerfile already exists in the synced project directory
-    build_cmd = f'bash -c "cd {project_path} && docker build -t {project_name}:latest ."'
+    release = new_release_id()
+    tags = f"-t {project_name}:latest -t {project_name}:{release}"
+    build_cmd = f'bash -c "cd {project_path} && docker build {tags} ."'
     if not run_remote(client, build_cmd):
         print("An error occurred building the Docker image")
         return False
@@ -68,7 +72,8 @@ def run_container():
         print("An error occurred starting the Docker container")
         return False
 
-    return True
+    print(f"Started release {release}")
+    return release
 
 if __name__ == "__main__":
     container = run_container()
