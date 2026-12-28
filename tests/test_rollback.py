@@ -43,6 +43,7 @@ def test_docker_rollback_runs_previous_tag(monkeypatch, tmp_path):
     assert recorded == [("/home/user/apps/", "myapp", "rollback", "20260101-000000-aaaa111")]
     assert "docker image inspect myapp:previous" in ran_commands[0]
     assert any("docker run -d --name myapp" in c and "myapp:previous" in c for c in ran_commands)
+    assert ran_commands[-1] == "docker tag myapp:previous myapp:latest"
 
 
 def test_docker_rollback_fails_when_no_previous_image(monkeypatch, tmp_path):

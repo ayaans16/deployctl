@@ -60,6 +60,10 @@ def _rollback_docker(client, project_name, port, path_for_project):
         print("An error occurred starting the previous container")
         return False
 
+    # point :latest at what's running, or the next deploy would save the bad image as :previous
+    if not run_remote(client, f'docker tag {previous_tag} {project_name}:latest'):
+        print(f"Warning: could not retag {project_name}:latest")
+
     release = release_of(client, previous_tag) or "previous"
     record(client, path_for_project, project_name, "rollback", release)
     print(f"Rolled back {project_name} to {previous_tag}")
