@@ -82,6 +82,7 @@ All the work is done using two files: the standard `.env` file and a special `de
 | `deployctl lint` | Only runs the unit testing |
 | `deployctl sync` | Pushes local files to your VPS |
 | `deployctl run` | Starts the GNU screen or Docker |
+| `deployctl switch` | Sends traffic to a newly started release (blue-green) |
 | `deployctl health` | Health check and responsiveness on its port |
 | `deployctl nginx` | Pushes the Nginx config and reloads |
 | `deployctl ssl` | Runs pipeline to install certbot and generate an SSL certificate |
@@ -104,3 +105,22 @@ deployctl rollback --to abc1234
 ```
 
 If several releases share a sha, the newest one is used.
+
+---
+## Zero-downtime deploys (blue-green)
+Docker mode only. Add this to `core` in `deployctl.conf`:
+
+```yaml
+  strategy = "blue-green"   # the default is "recreate"
+  standby_port = 3001       # optional, defaults to port + 1
+```
+
+Your app gets two containers, `<project>-blue` on `port` and `<project>-green` on `standby_port`. Each deploy starts the new release in the idle one, health checks it, then points nginx at it and removes the old container. If the health check fails, the new container is removed and the live one is never touched. `deployctl rollback` works the same way, so it has no downtime either.
+
+> [!IMPORTANT]
+> `nginx.conf` must `proxy_pass` to `http://127.0.0.1:<port>`. deployctl changes that port for you on the VPS.
+
+- Both ports must be free on the VPS. They are bound to `127.0.0.1`, so the app is only reachable through nginx.
+- If `nginx.conf` hasn't changed, the copy on the VPS is kept, along with certbot's HTTPS settings.
+- The first blue-green deploy, and any deploy where you edit `nginx.conf`, uploads it again. HTTPS can drop briefly until the `ssl` stage finishes.
+- Your app should finish open requests when it receives `SIGTERM`.
