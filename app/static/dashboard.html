@@ -278,6 +278,7 @@
       }
       $("notice").textContent = message;
       $("notice").hidden = false;
+      $("notice").scrollIntoView({ block: "nearest" });
       load();
     });
     return button;
