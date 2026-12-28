@@ -1,6 +1,6 @@
 from dotenv import dotenv_values
 
-from app import container, health, init_wizard, lint, rollback, screen, vps
+from app import bluegreen, container, health, init_wizard, lint, rollback, screen, vps
 
 
 def answers(how="docker", auth="key", **override):
@@ -8,6 +8,8 @@ def answers(how="docker", auth="key", **override):
     seq = [("name", "myapp"), ("email", "me@example.com"), ("how", how), ("port", "8080"), ("path", "")]
     if how == "linux":
         seq += [("setup", "pip install -r requirements.txt"), ("start", "gunicorn app:app")]
+    else:
+        seq += [("strategy", "")]
     seq += [
         ("test_folder", ""),
         ("test_cmd", ""),
@@ -122,3 +124,13 @@ def test_cancelling_midway_writes_nothing(monkeypatch, tmp_path):
 
     assert init_wizard.run_init() is False
     assert list(tmp_path.iterdir()) == []
+
+
+def test_blue_green_can_be_chosen_in_docker_mode(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    feed(monkeypatch, answers(strategy="blue-green"))
+
+    init_wizard.run_init()
+
+    assert bluegreen.get_strategy() == "blue-green"
+    assert bluegreen.load_config()["green"] == 8081
