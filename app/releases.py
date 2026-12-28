@@ -48,6 +48,20 @@ def release_tags(client, project_name):
     return sorted((tag for tag in (output or "").split() if RELEASE_ID.fullmatch(tag)), reverse=True)
 
 
+def find_release(available, query):
+    """match a release id or a git sha against ids sorted newest first"""
+    if query in available:
+        return query
+    if len(query) < 4:
+        return None
+    for release in available:
+        sha = release.split("-")[2]
+        # accept a shorter or longer form of the sha than the one in the id
+        if sha.startswith(query) or (sha != "nogit" and query.startswith(sha)):
+            return release
+    return None
+
+
 def history_file(sftp, path_for_project, project_name):
     # sftp has no shell to expand "~", but its default directory is the home directory
     if path_for_project.startswith("~"):
