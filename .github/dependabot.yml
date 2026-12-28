@@ -4,3 +4,6 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # newer setuptools needs python 3.10+, and deployctl still supports 3.9
+      - dependency-name: "setuptools"

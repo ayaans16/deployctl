@@ -34,7 +34,7 @@ def load_config():
 def establish_ssh_connection():
     ssh_client = paramiko.SSHClient()
 
-    load_dotenv()
+    load_dotenv(resource_path(".env"))
     VPS_IP = os.getenv('VPS_IP')
     VPS_USER = os.getenv('VPS_USER')
     VPS_PASSWORD = os.getenv('VPS_PASSWORD')
