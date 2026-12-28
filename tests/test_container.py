@@ -17,6 +17,7 @@ def setup(monkeypatch, tmp_path, run_remote):
     monkeypatch.setattr(container, "establish_ssh_connection", lambda: MagicMock())
     monkeypatch.setattr(container, "new_release_id", lambda: "20260102-030405-abc1234")
     monkeypatch.setattr(container, "run_remote", run_remote)
+    monkeypatch.setattr(container, "release_tags", lambda client, name: [])
 
 
 def test_build_tags_the_image_with_latest_and_the_release(monkeypatch, tmp_path):
@@ -32,3 +33,14 @@ def test_failed_build_returns_false(monkeypatch, tmp_path):
     setup(monkeypatch, tmp_path, lambda client, cmd: "docker build" not in cmd)
 
     assert container.run_container() is False
+
+
+def test_only_the_newest_release_images_are_kept(monkeypatch):
+    releases = [f"2026010{day}-000000-abc1234" for day in range(7, 0, -1)]
+    monkeypatch.setattr(container, "release_tags", lambda client, name: releases)
+    ran = []
+    monkeypatch.setattr(container, "run_remote", lambda client, cmd: ran.append(cmd) or True)
+
+    container.prune_releases(None, "myapp")
+
+    assert ran == [f"docker rmi myapp:{release}" for release in releases[5:]]

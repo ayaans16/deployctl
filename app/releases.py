@@ -42,6 +42,12 @@ def new_release_id(now=None):
     return f"{now:%Y%m%d-%H%M%S}-{git_version()}"
 
 
+def release_tags(client, project_name):
+    """release ids of the images on the VPS, newest first"""
+    output = read_remote(client, f"docker images {project_name} --format '{{{{.Tag}}}}'")
+    return sorted((tag for tag in (output or "").split() if RELEASE_ID.fullmatch(tag)), reverse=True)
+
+
 def history_file(sftp, path_for_project, project_name):
     # sftp has no shell to expand "~", but its default directory is the home directory
     if path_for_project.startswith("~"):

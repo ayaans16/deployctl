@@ -114,3 +114,10 @@ def test_history_shows_the_deploy_result_on_its_run():
 
     assert len(lines) == 2
     assert lines[1].startswith("* 2026-01-02 03:04") and lines[1].endswith("failed at health_check")
+
+
+def test_release_tags_ignores_other_tags_and_sorts_newest_first(monkeypatch):
+    output = "latest\n20260101-000000-aaaa111\nprevious\n20260102-000000-bbbb222-dirty"
+    monkeypatch.setattr(releases, "read_remote", lambda client, cmd: output)
+
+    assert releases.release_tags(None, "myapp") == ["20260102-000000-bbbb222-dirty", "20260101-000000-aaaa111"]
