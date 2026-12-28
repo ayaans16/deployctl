@@ -182,7 +182,8 @@ def main():
     subparsers.add_parser("health", help="Verify the app is responding on its port")
     subparsers.add_parser("nginx", help="Push the nginx config and reload")
     subparsers.add_parser("ssl", help="Install certbot and generate an SSL certificate")
-    subparsers.add_parser("rollback", help="Roll back to the previously deployed version")
+    rollback_parser = subparsers.add_parser("rollback", help="Roll back to the previously deployed version")
+    rollback_parser.add_argument("--to", metavar="RELEASE", help="release id or git sha to run (docker mode)")
     subparsers.add_parser("history", help="List the releases deployed to the VPS (docker mode)")
     subparsers.add_parser(
         "deploy", help="Run the full pipeline: lint -> sync -> run -> health_check -> nginx -> ssl"
@@ -198,7 +199,7 @@ def main():
         "health": health_check,
         "nginx": nginx_conf,
         "ssl": ssl_certs,
-        "rollback": rollback,
+        "rollback": lambda: rollback(getattr(args, "to", None)),
         "history": show_history,
         "deploy": run_deploy,
     }

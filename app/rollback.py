@@ -8,6 +8,9 @@ rolls back to the previously deployed version.
   directory as <path>.previous before overwriting it with new files, so
   rollback restores that directory and restarts the screen session from it.
 
+docker mode can also go to any release that's still on the VPS, with
+`rollback --to <release id or git sha>`.
+
 either way, there must have been a prior successful deploy for rollback to
 have something to fall back to — a first-ever deploy has nothing to roll
 back to, and this fails cleanly in that case rather than guessing.
@@ -17,7 +20,7 @@ from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigMissingException
 
 from app.paths import resource_path
-from app.releases import record, release_of
+from app.releases import find_release, record, release_of, release_tags
 from app.vps import establish_ssh_connection, run_remote
 
 
@@ -45,6 +48,23 @@ def load_config():
     return project_name, how_to_run, port, path_for_project, start_command
 
 
+def _start_image(client, project_name, port, image):
+    """replace the running container with one from image, and make it :latest"""
+    # ignore failure — there may not be a running container to remove
+    run_remote(client, f'bash -c "docker rm -f {project_name} || true"')
+
+    run_cmd = f'bash -c "docker run -d --name {project_name} -p {port}:{port} {image}"'
+    if not run_remote(client, run_cmd):
+        print(f"An error occurred starting a container from {image}")
+        return False
+
+    # point :latest at what's running, or the next deploy would save the bad image as :previous
+    if not run_remote(client, f'docker tag {image} {project_name}:latest'):
+        print(f"Warning: could not retag {project_name}:latest")
+
+    return True
+
+
 def _rollback_docker(client, project_name, port, path_for_project):
     previous_tag = f"{project_name}:previous"
 
@@ -52,21 +72,29 @@ def _rollback_docker(client, project_name, port, path_for_project):
         print(f"No previous image found ({previous_tag}) — nothing to roll back to.")
         return False
 
-    # ignore failure — there may not be a running container to remove
-    run_remote(client, f'bash -c "docker rm -f {project_name} || true"')
-
-    run_cmd = f'bash -c "docker run -d --name {project_name} -p {port}:{port} {previous_tag}"'
-    if not run_remote(client, run_cmd):
-        print("An error occurred starting the previous container")
+    if not _start_image(client, project_name, port, previous_tag):
         return False
-
-    # point :latest at what's running, or the next deploy would save the bad image as :previous
-    if not run_remote(client, f'docker tag {previous_tag} {project_name}:latest'):
-        print(f"Warning: could not retag {project_name}:latest")
 
     release = release_of(client, previous_tag) or "previous"
     record(client, path_for_project, project_name, "rollback", release)
     print(f"Rolled back {project_name} to {previous_tag}")
+    return True
+
+
+def _rollback_to_release(client, project_name, port, path_for_project, query):
+    available = release_tags(client, project_name)
+    release = find_release(available, query)
+    if release is None:
+        print(f"No release matching '{query}' on the VPS.")
+        if available:
+            print("Available releases:\n  " + "\n  ".join(available))
+        return False
+
+    if not _start_image(client, project_name, port, f"{project_name}:{release}"):
+        return False
+
+    record(client, path_for_project, project_name, "rollback", release)
+    print(f"Rolled back {project_name} to {release}")
     return True
 
 
@@ -100,17 +128,23 @@ def _rollback_linux(client, project_name, path_for_project, start_command):
     return True
 
 
-def rollback():
+def rollback(to=None):
     loaded = load_config()
     if loaded is None:
         return False
     project_name, how_to_run, port, path_for_project, start_command = loaded
 
+    if to and how_to_run != "docker":
+        print("rollback --to only works in docker mode.")
+        return False
+
     client = establish_ssh_connection()
     if not client:
         return False
 
-    if how_to_run == "docker":
+    if how_to_run == "docker" and to:
+        return _rollback_to_release(client, project_name, port, path_for_project, to)
+    elif how_to_run == "docker":
         return _rollback_docker(client, project_name, port, path_for_project)
     elif how_to_run == "linux":
         return _rollback_linux(client, project_name, path_for_project, start_command)

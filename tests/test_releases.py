@@ -121,3 +121,14 @@ def test_release_tags_ignores_other_tags_and_sorts_newest_first(monkeypatch):
     monkeypatch.setattr(releases, "read_remote", lambda client, cmd: output)
 
     assert releases.release_tags(None, "myapp") == ["20260102-000000-bbbb222-dirty", "20260101-000000-aaaa111"]
+
+
+def test_find_release_matches_ids_and_shas():
+    available = ["20260103-000000-cccc333-dirty", "20260102-000000-bbbb222", "20260101-000000-bbbb222"]
+
+    assert releases.find_release(available, "20260101-000000-bbbb222") == "20260101-000000-bbbb222"
+    assert releases.find_release(available, "bbbb222") == "20260102-000000-bbbb222"  # newest wins
+    assert releases.find_release(available, "cccc") == "20260103-000000-cccc333-dirty"
+    assert releases.find_release(available, "bbbb222f0e1d2c3") == "20260102-000000-bbbb222"  # full sha
+    assert releases.find_release(available, "bbb") is None  # too short to be safe
+    assert releases.find_release(available, "dddd444") is None
