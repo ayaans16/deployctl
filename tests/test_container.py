@@ -44,3 +44,22 @@ def test_only_the_newest_release_images_are_kept(monkeypatch):
     container.prune_releases(None, "myapp")
 
     assert ran == [f"docker rmi myapp:{release}" for release in releases[5:]]
+
+
+def test_blue_green_build_leaves_latest_and_the_live_container_alone(monkeypatch, tmp_path):
+    ran, started = [], []
+    setup(monkeypatch, tmp_path, lambda client, cmd: ran.append(cmd) or True)
+    monkeypatch.setattr(container.bluegreen, "get_strategy", lambda: "blue-green")
+    monkeypatch.setattr(container.bluegreen, "load_config", lambda: {})
+    monkeypatch.setattr(container.bluegreen, "check_local_nginx", lambda slots: True)
+
+    def start(client, slots, image, release):
+        started.append(image)
+        return True
+
+    monkeypatch.setattr(container.bluegreen, "start", start)
+
+    assert container.run_container() == "20260102-030405-abc1234"
+
+    assert started == ["myapp:20260102-030405-abc1234"]
+    assert len(ran) == 1 and "docker build" in ran[0] and "myapp:latest" not in ran[0]

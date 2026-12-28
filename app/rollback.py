@@ -19,6 +19,8 @@ back to, and this fails cleanly in that case rather than guessing.
 from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigMissingException
 
+from app import bluegreen
+from app.health import check_port
 from app.paths import resource_path
 from app.releases import find_release, record, release_of, release_tags
 from app.vps import establish_ssh_connection, run_remote
@@ -142,7 +144,10 @@ def rollback(to=None):
     if not client:
         return False
 
-    if how_to_run == "docker" and to:
+    if how_to_run == "docker" and bluegreen.get_strategy() == "blue-green":
+        slots = bluegreen.load_config()
+        return slots is not None and bluegreen.rollback(client, slots, check_port, to)
+    elif how_to_run == "docker" and to:
         return _rollback_to_release(client, project_name, port, path_for_project, to)
     elif how_to_run == "docker":
         return _rollback_docker(client, project_name, port, path_for_project)
