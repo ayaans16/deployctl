@@ -85,3 +85,20 @@ def test_release_of_untagged_image(monkeypatch):
     monkeypatch.setattr(releases, "read_remote", lambda client, cmd: None)
 
     assert releases.release_of(None, "myapp:previous") is None
+
+
+def test_history_round_trip_is_newest_first_and_marks_the_current_release(tmp_path):
+    client = fake_client(tmp_path)
+    releases.record(client, "~", "myapp", "run", "r1")
+    releases.record(client, "~", "myapp", "run", "r2")
+    releases.record(client, "~", "myapp", "rollback", "r1")
+    (tmp_path / "myapp.releases.jsonl").open("a").write("not json\n")
+
+    lines = releases.format_history(releases.read(client, "~", "myapp")).splitlines()[1:]
+
+    assert [line.split()[-2:] for line in lines] == [["rollback", "r1"], ["run", "r2"], ["run", "r1"]]
+    assert lines[0].startswith("*") and not lines[1].startswith("*")
+
+
+def test_history_is_empty_before_the_first_release(tmp_path):
+    assert releases.read(fake_client(tmp_path), "~", "myapp") == []

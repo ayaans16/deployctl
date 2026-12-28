@@ -20,6 +20,7 @@ from app.health import health_check
 from app.init_wizard import run_init
 from app.lint import run_unit_tests
 from app.paths import resource_path
+from app.releases import show_history
 from app.rollback import rollback
 from app.screen import create_screen
 from app.screen import load_config as load_screen_config
@@ -174,6 +175,7 @@ def main():
     subparsers.add_parser("nginx", help="Push the nginx config and reload")
     subparsers.add_parser("ssl", help="Install certbot and generate an SSL certificate")
     subparsers.add_parser("rollback", help="Roll back to the previously deployed version")
+    subparsers.add_parser("history", help="List the releases deployed to the VPS (docker mode)")
     subparsers.add_parser(
         "deploy", help="Run the full pipeline: lint -> sync -> run -> health_check -> nginx -> ssl"
     )
@@ -189,6 +191,7 @@ def main():
         "nginx": nginx_conf,
         "ssl": ssl_certs,
         "rollback": rollback,
+        "history": show_history,
         "deploy": run_deploy,
     }
 
