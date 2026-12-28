@@ -115,11 +115,14 @@ def read(client, path_for_project, project_name):
 def format_history(entries, limit=20):
     """a table of runs and rollbacks, newest first. "*" marks what is running now."""
     rows = [e for e in entries if e.get("action") in ("run", "rollback")]
-    lines = [f"  {'WHEN (UTC)':<16}  {'ACTION':<8}  RELEASE"]
+    results = {e.get("release"): e.get("result") for e in entries if e.get("action") == "deploy"}
+    lines = [f"  {'WHEN (UTC)':<16}  {'ACTION':<8}  {'RELEASE':<36}  RESULT"]
     for index, entry in enumerate(reversed(rows[-limit:])):
         marker = "*" if index == 0 else " "
         when = entry.get("at", "")[:16].replace("T", " ")
-        lines.append(f"{marker} {when:<16}  {entry['action']:<8}  {entry.get('release', '?')}")
+        release = entry.get("release", "?")
+        result = results.get(release, "") if entry["action"] == "run" else ""
+        lines.append(f"{marker} {when:<16}  {entry['action']:<8}  {release:<36}  {result}".rstrip())
     return "\n".join(lines)
 
 
@@ -141,3 +144,18 @@ def show_history():
 
     print(format_history(entries) if entries else "No releases recorded yet.")
     return True
+
+
+def log_deploy(release, failed_stage=None):
+    """record how the pipeline ended for a release"""
+    loaded = load_config()
+    if loaded is None:
+        return False
+    project_name, path_for_project = loaded
+
+    client = establish_ssh_connection()
+    if not client:
+        return False
+
+    result = f"failed at {failed_stage}" if failed_stage else "passed"
+    return record(client, path_for_project, project_name, "deploy", release, result=result)

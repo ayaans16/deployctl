@@ -102,3 +102,15 @@ def test_history_round_trip_is_newest_first_and_marks_the_current_release(tmp_pa
 
 def test_history_is_empty_before_the_first_release(tmp_path):
     assert releases.read(fake_client(tmp_path), "~", "myapp") == []
+
+
+def test_history_shows_the_deploy_result_on_its_run():
+    entries = [
+        {"action": "run", "release": "r1", "at": "2026-01-02T03:04:05+00:00"},
+        {"action": "deploy", "release": "r1", "result": "failed at health_check"},
+    ]
+
+    lines = releases.format_history(entries).splitlines()
+
+    assert len(lines) == 2
+    assert lines[1].startswith("* 2026-01-02 03:04") and lines[1].endswith("failed at health_check")

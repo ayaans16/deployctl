@@ -20,7 +20,7 @@ from app.health import health_check
 from app.init_wizard import run_init
 from app.lint import run_unit_tests
 from app.paths import resource_path
-from app.releases import show_history
+from app.releases import log_deploy, show_history
 from app.rollback import rollback
 from app.screen import create_screen
 from app.screen import load_config as load_screen_config
@@ -133,11 +133,15 @@ STEPS = [
 def run_deploy():
     results = []
     started = time.monotonic()
+    release = None
 
     for index, (name, step) in enumerate(STEPS, start=1):
         ui.stage_banner(index, len(STEPS), name)
         step_started = time.monotonic()
-        ok = bool(step())
+        result = step()
+        ok = bool(result)
+        if name == "run" and isinstance(result, str):
+            release = result  # docker mode returns the release id
         elapsed = time.monotonic() - step_started
         ui.stage_result(name, ok, elapsed)
         results.append((name, "passed" if ok else "failed", elapsed))
@@ -157,10 +161,14 @@ def run_deploy():
 
         results.extend((later_name, "skipped", 0.0) for later_name, _ in STEPS[index:])
         ui.summary(results, time.monotonic() - started)
+        if release:
+            log_deploy(release, failed_stage=name)
         print("Aborting deployment.")
         return False
 
     ui.summary(results, time.monotonic() - started)
+    if release:
+        log_deploy(release)
     return True
 
 def main():
