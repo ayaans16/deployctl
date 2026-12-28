@@ -9,6 +9,7 @@ what's live and what's waiting is kept on the VPS in
 <path_for_project>/<project_name>.slots.json.
 """
 
+import hashlib
 import json
 import re
 
@@ -16,8 +17,8 @@ from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigException
 
 from app.paths import resource_path
-from app.releases import history_file, record
-from app.vps import read_remote, run_remote
+from app.releases import find_release, history_file, record, release_of, release_tags
+from app.vps import establish_ssh_connection, read_remote, run_remote
 
 STRATEGIES = ("recreate", "blue-green")
 NGINX_DIR = "/etc/nginx"
@@ -239,3 +240,91 @@ def discard(client, cfg):
     record(client, cfg["path"], cfg["name"], "discard", pending["release"])
     print(f"Removed {pending['release']}. Traffic never left the live release.")
     return True
+
+
+def rollback(client, cfg, healthy, to=None):
+    """
+    go back without downtime: start the old image in the idle slot and switch once
+    healthy(client, port) passes. a release that never got traffic is just removed.
+    """
+    if not to and read_state(client, cfg)["pending"]:
+        return discard(client, cfg)
+
+    project = cfg["name"]
+    if to:
+        available = release_tags(client, project)
+        release = find_release(available, to)
+        if release is None:
+            print(f"No release matching '{to}' on the VPS.")
+            if available:
+                print("Available releases:\n  " + "\n  ".join(available))
+            return False
+        image = f"{project}:{release}"
+    else:
+        image = f"{project}:previous"
+        if not run_remote(client, f"docker image inspect {image}"):
+            print(f"No previous image found ({image}) — nothing to roll back to.")
+            return False
+        release = release_of(client, image) or "previous"
+
+    if not start(client, cfg, image, release):
+        return False
+    if not healthy(client, health_port(client, cfg)):
+        print(f"{release} did not pass its health check.")
+        discard(client, cfg)
+        return False
+    return switch(client, cfg, action="rollback")
+
+
+def check_local_nginx(cfg):
+    """blue-green can only switch if nginx.conf proxies to one of the slot ports"""
+    path = resource_path(cfg["nginx_file"])
+    if path.exists() and point_at(path.read_text(), cfg, cfg["blue"])[1]:
+        return True
+    print(f"blue-green needs {cfg['nginx_file']} with a proxy_pass to http://127.0.0.1:{cfg['blue']}")
+    return False
+
+
+def apply_nginx(client, cfg):
+    """
+    upload nginx.conf pointed at the live slot. if it hasn't changed since the last
+    upload, the server's copy is kept, so certbot's HTTPS lines aren't wiped.
+    """
+    if not check_local_nginx(cfg):
+        return False
+
+    text = resource_path(cfg["nginx_file"]).read_text()
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    state = read_state(client, cfg)
+    exists = site_exists(client, cfg)
+    if exists and state["nginx_sha"] == digest:
+        print("nginx.conf is unchanged, keeping the server's copy.")
+        return True
+
+    rendered, _ = point_at(text, cfg, cfg[state["live"] or "blue"])
+    previous = read_site(client, cfg) if exists else None
+    if not install_site(client, cfg, rendered, previous=previous):
+        print("Nginx config is invalid, please verify the config")
+        return False
+
+    state["nginx_sha"] = digest
+    write_state(client, cfg, state)
+    return True
+
+
+def _with_server(action):
+    cfg = load_config()
+    if cfg is None:
+        return False
+    client = establish_ssh_connection()
+    if not client:
+        return False
+    return action(client, cfg)
+
+
+def switch_traffic():
+    return _with_server(switch)
+
+
+def nginx_stage():
+    return _with_server(apply_nginx)

@@ -132,3 +132,53 @@ def test_point_at_leaves_other_ports_alone():
     updated, changed = bluegreen.point_at(text, cfg, 3000)
 
     assert changed == 1 and "localhost:3000;" in updated and ":30000" in updated and ":5432" in updated
+
+
+def test_rollback_with_a_waiting_release_only_discards_it(monkeypatch, tmp_path):
+    client, cfg, ran, site = switching(monkeypatch, tmp_path)
+
+    assert bluegreen.rollback(client, cfg, healthy=lambda *args: True)
+
+    assert ran == ['bash -c "docker rm -f myapp-green || true"']
+
+
+def test_rollback_starts_the_previous_image_then_switches(monkeypatch, tmp_path):
+    client, cfg, ran, site = switching(monkeypatch, tmp_path)
+    bluegreen.write_state(client, cfg, {"live": "blue", "pending": None})
+    monkeypatch.setattr(bluegreen, "release_of", lambda client, image: "r1")
+
+    assert bluegreen.rollback(client, cfg, healthy=lambda client, port: port == 3001)
+
+    assert any("--name myapp-green" in cmd and "myapp:previous" in cmd for cmd in ran)
+    assert ":3001" in site.read_text()
+
+
+def test_unhealthy_rollback_target_never_gets_traffic(monkeypatch, tmp_path):
+    client, cfg, ran, site = switching(monkeypatch, tmp_path)
+    bluegreen.write_state(client, cfg, {"live": "blue", "pending": None})
+    monkeypatch.setattr(bluegreen, "release_of", lambda client, image: "r1")
+
+    assert bluegreen.rollback(client, cfg, healthy=lambda *args: False) is False
+
+    assert site.read_text() == SITE
+
+
+def test_unchanged_nginx_conf_keeps_the_servers_copy(monkeypatch, tmp_path):
+    client, cfg, ran, site = switching(monkeypatch, tmp_path)
+    bluegreen.write_state(client, cfg, {"live": "green", "pending": None})
+    (tmp_path / "nginx.conf").write_text("location / { proxy_pass http://127.0.0.1:3000; }\n")
+
+    assert bluegreen.apply_nginx(client, cfg)
+    assert "127.0.0.1:3001" in site.read_text()  # uploaded pointing at the live slot
+
+    site.write_text(site.read_text() + "# added by certbot\n")
+    assert bluegreen.apply_nginx(client, cfg)
+    assert "added by certbot" in site.read_text()
+
+
+def test_nginx_conf_must_proxy_to_a_slot_port(monkeypatch, tmp_path):
+    client, cfg, ran = setup(monkeypatch, tmp_path)
+    (tmp_path / "nginx.conf").write_text("location / { proxy_pass http://127.0.0.1:9999; }")
+
+    assert bluegreen.apply_nginx(client, cfg) is False
+    assert ran == []
