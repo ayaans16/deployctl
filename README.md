@@ -86,6 +86,7 @@ All the work is done using two files: the standard `.env` file and a special `de
 | `deployctl nginx` | Pushes the Nginx config and reloads |
 | `deployctl ssl` | Runs pipeline to install certbot and generate an SSL certificate |
 | `deployctl rollback` | Rolls back to the previously deployed version |
+| `deployctl rollback --to <release>` | Switches to any release still on your VPS, by release id or git sha (docker mode) |
 | `deployctl history` | Lists the releases on your VPS and how each deploy ended (docker mode) |
 
 ---
@@ -95,3 +96,11 @@ Every build is tagged with a release id made from the UTC time and your git comm
 Releases, rollbacks and deploy results are recorded on the VPS in `<path_for_project>/<project_name>.releases.jsonl`. Run `deployctl history` to see them; `*` marks what is running now. The newest 5 release images are kept and older ones are removed.
 
 A build that fails never becomes a release, so it isn't listed.
+
+To go back to a specific release, pass its id or git sha:
+
+```bash
+deployctl rollback --to abc1234
+```
+
+If several releases share a sha, the newest one is used.
