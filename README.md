@@ -86,3 +86,12 @@ All the work is done using two files: the standard `.env` file and a special `de
 | `deployctl nginx` | Pushes the Nginx config and reloads |
 | `deployctl ssl` | Runs pipeline to install certbot and generate an SSL certificate |
 | `deployctl rollback` | Rolls back to the previously deployed version |
+| `deployctl history` | Lists the releases on your VPS and how each deploy ended (docker mode) |
+
+---
+## Releases (docker mode)
+Every build is tagged with a release id made from the UTC time and your git commit, such as `20260102-030405-abc1234`. A `-dirty` suffix means there were uncommitted changes, and `nogit` means the project isn't a git repository.
+
+Releases, rollbacks and deploy results are recorded on the VPS in `<path_for_project>/<project_name>.releases.jsonl`. Run `deployctl history` to see them; `*` marks what is running now. The newest 5 release images are kept and older ones are removed.
+
+A build that fails never becomes a release, so it isn't listed.
