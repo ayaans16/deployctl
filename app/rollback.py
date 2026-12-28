@@ -17,6 +17,7 @@ from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigMissingException
 
 from app.paths import resource_path
+from app.releases import record, release_of
 from app.vps import establish_ssh_connection, run_remote
 
 
@@ -44,7 +45,7 @@ def load_config():
     return project_name, how_to_run, port, path_for_project, start_command
 
 
-def _rollback_docker(client, project_name, port):
+def _rollback_docker(client, project_name, port, path_for_project):
     previous_tag = f"{project_name}:previous"
 
     if not run_remote(client, f'docker image inspect {previous_tag}'):
@@ -59,6 +60,8 @@ def _rollback_docker(client, project_name, port):
         print("An error occurred starting the previous container")
         return False
 
+    release = release_of(client, previous_tag) or "previous"
+    record(client, path_for_project, project_name, "rollback", release)
     print(f"Rolled back {project_name} to {previous_tag}")
     return True
 
@@ -104,7 +107,7 @@ def rollback():
         return False
 
     if how_to_run == "docker":
-        return _rollback_docker(client, project_name, port)
+        return _rollback_docker(client, project_name, port, path_for_project)
     elif how_to_run == "linux":
         return _rollback_linux(client, project_name, path_for_project, start_command)
     else:

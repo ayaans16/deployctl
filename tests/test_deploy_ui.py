@@ -84,3 +84,15 @@ def test_color_only_on_a_terminal_and_respects_no_color(monkeypatch):
 
     monkeypatch.setenv("NO_COLOR", "1")
     assert ui.paint("x", "green") == "x"
+
+
+def test_deploy_result_is_logged_against_the_release(monkeypatch):
+    logged = []
+    monkeypatch.setattr(cli, "log_deploy", lambda release, failed_stage=None: logged.append((release, failed_stage)))
+
+    monkeypatch.setattr(cli, "STEPS", [("run", lambda: "r1"), ("nginx", lambda: True)])
+    cli.run_deploy()
+    monkeypatch.setattr(cli, "STEPS", [("run", lambda: "r2"), ("nginx", lambda: False)])
+    cli.run_deploy()
+
+    assert logged == [("r1", None), ("r2", "nginx")]

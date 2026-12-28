@@ -13,7 +13,11 @@ from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigMissingException
 
 from app.paths import resource_path
+from app.releases import new_release_id, record, release_tags
 from app.vps import establish_ssh_connection, run_remote
+
+# older release images are removed after each run so they don't fill the disk
+KEEP_RELEASES = 5
 
 
 def load_config():
@@ -37,7 +41,13 @@ def load_config():
 
     return project_name, path_for_project, port
 
+def prune_releases(client, project_name):
+    for release in release_tags(client, project_name)[KEEP_RELEASES:]:
+        run_remote(client, f"docker rmi {project_name}:{release}")
+
+
 def run_container():
+    """returns the new release id on success, False on failure"""
     loaded = load_config()
     if loaded is None:
         return False
@@ -54,7 +64,9 @@ def run_container():
     run_remote(client, f'bash -c "docker tag {project_name}:latest {project_name}:previous || true"')
 
     # assumption is a Dockerfile already exists in the synced project directory
-    build_cmd = f'bash -c "cd {project_path} && docker build -t {project_name}:latest ."'
+    release = new_release_id()
+    tags = f"-t {project_name}:latest -t {project_name}:{release}"
+    build_cmd = f'bash -c "cd {project_path} && docker build {tags} ."'
     if not run_remote(client, build_cmd):
         print("An error occurred building the Docker image")
         return False
@@ -68,7 +80,10 @@ def run_container():
         print("An error occurred starting the Docker container")
         return False
 
-    return True
+    record(client, path_for_project, project_name, "run", release)
+    prune_releases(client, project_name)
+    print(f"Started release {release}")
+    return release
 
 if __name__ == "__main__":
     container = run_container()
