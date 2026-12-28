@@ -62,7 +62,7 @@
     font-size: 0.9rem;
     text-decoration: none;
     cursor: pointer;
-    transition: all 0.1s linear;
+    transition: background-color 0.1s linear;
   }
   .pill:hover { background: var(--button-hover); }
   .pill:disabled { opacity: 0.5; cursor: default; }
@@ -76,7 +76,7 @@
     font-size: 1.2rem;
     font-weight: 500;
     padding: 0.125em 0;
-    transition: all 0.1s ease;
+    transition: margin-left 0.1s ease;
   }
   nav a:hover, nav a.active { color: var(--text); margin-left: 0.5em; }
 
@@ -88,13 +88,13 @@
 
   .row {
     display: grid;
-    grid-template-columns: 130px 1fr;
+    grid-template-columns: 160px 1fr;
     gap: 2rem;
     padding: 1.69em 2rem;
     margin-bottom: 0.75em;
     border: 1px solid transparent;
     border-radius: 0.5em;
-    transition: all 0.1s linear;
+    transition: background-color 0.1s linear, border-color 0.1s linear;
   }
   .row:hover { background: var(--hover-bg); border-color: var(--hover-border); }
   .when { color: var(--sub); font-weight: 500; }
@@ -244,7 +244,9 @@
 
     const tags = el("div", "tags", el("span", "tag", row.release));
     if (row.release.endsWith("-dirty")) tags.append(el("span", "tag", "uncommitted changes"));
-    if (row.available && !row.current) tags.append(rollbackButton(row.release));
+    // never offer to go back to a release that failed before or at its health check
+    const unhealthy = row.action === "discard" || row.result === "failed at health_check";
+    if (row.available && !row.current && !unhealthy) tags.append(rollbackButton(row.release));
 
     return el("div", "row", when, el("div", "", title, desc, tags));
   }
