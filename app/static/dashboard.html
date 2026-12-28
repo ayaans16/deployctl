@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deployctl</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #fff;
+    --text: #000;
+    --sub: #595959;
+    --button: #edf2f6;
+    --button-hover: #e1e8ee;
+    --hover-bg: rgba(0, 0, 0, 0.02);
+    --hover-border: rgba(0, 0, 0, 0.1);
+    --line: #d2d2d7;
+    --accent: #4df1ef;
+    --passed: #1f9d5c;
+    --failed: #d93036;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000;
+      --text: #fff;
+      --sub: #a1a1a6;
+      --button: #1f1f1f;
+      --button-hover: #282828;
+      --hover-bg: rgba(255, 255, 255, 0.05);
+      --hover-border: rgba(255, 255, 255, 0.08);
+      --line: #424245;
+      --passed: #4ade80;
+      --failed: #ff6b6e;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell,
+      "Helvetica Neue", sans-serif;
+  }
+  ::selection { background: var(--accent); color: #000; }
+
+  .app { display: grid; grid-template-columns: 1fr 1fr; max-width: 87rem; margin: 0 auto; }
+  aside { position: sticky; top: 0; align-self: start; padding: 5rem 3rem; }
+  main { border-left: 1px solid var(--line); padding: 5rem 3rem 4rem; min-width: 0; min-height: 100vh; }
+
+  h1 { font-size: 4rem; font-weight: 700; margin: 0 0 5px; line-height: 1.1; overflow-wrap: anywhere; }
+  .position { font-size: 1.2rem; line-height: 1.3; color: var(--sub); margin: 0 0 1rem; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 2rem; }
+  .pill {
+    display: inline-block;
+    border: 0;
+    border-radius: 2em;
+    padding: 0.5em 1.18em;
+    background: var(--button);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.9rem;
+    text-decoration: none;
+    cursor: pointer;
+    transition: all 0.1s linear;
+  }
+  .pill:hover { background: var(--button-hover); }
+  .pill:disabled { opacity: 0.5; cursor: default; }
+  .pill.confirm { background: var(--accent); color: #000; }
+  [hidden] { display: none !important; }
+
+  nav { display: flex; flex-direction: column; gap: 0.3rem; }
+  nav a {
+    color: var(--sub);
+    text-decoration: none;
+    font-size: 1.2rem;
+    font-weight: 500;
+    padding: 0.125em 0;
+    transition: all 0.1s ease;
+  }
+  nav a:hover, nav a.active { color: var(--text); margin-left: 0.5em; }
+
+  section { scroll-margin-top: 2rem; margin-bottom: 4rem; }
+  .info { font-size: 1.9rem; font-weight: 500; line-height: 1.35; color: var(--sub); margin: 0; padding: 0 2rem; }
+  .info strong { color: var(--text); font-weight: 500; }
+  .info.error { color: var(--failed); font-size: 1.3rem; }
+  h2 { font-size: 0.875rem; font-weight: 500; color: var(--sub); margin: 0 0 1rem; padding: 0 2rem; }
+
+  .row {
+    display: grid;
+    grid-template-columns: 130px 1fr;
+    gap: 2rem;
+    padding: 1.69em 2rem;
+    margin-bottom: 0.75em;
+    border: 1px solid transparent;
+    border-radius: 0.5em;
+    transition: all 0.1s linear;
+  }
+  .row:hover { background: var(--hover-bg); border-color: var(--hover-border); }
+  .when { color: var(--sub); font-weight: 500; }
+  .when small { display: block; font-weight: 400; font-size: 0.8rem; margin-top: 0.3em; }
+  .title { font-weight: 500; margin-bottom: 0.69em; display: flex; align-items: center; gap: 0.6em; }
+  .now {
+    background: var(--accent);
+    color: #000;
+    border-radius: 2em;
+    padding: 0.15em 0.8em;
+    font-size: 0.75rem;
+  }
+  .desc { font-size: 0.875rem; color: var(--sub); margin-bottom: 0.69em; }
+  .dot { display: inline-block; width: 0.55em; height: 0.55em; border-radius: 50%; margin-right: 0.5em; }
+  .dot.passed { background: var(--passed); }
+  .dot.failed { background: var(--failed); }
+  .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+  .tag { background: var(--button); border-radius: 2em; padding: 0.4em 1em; font-size: 0.75rem; }
+
+  pre {
+    margin: 0 2rem;
+    padding: 1.2rem;
+    border: 1px solid var(--hover-border);
+    border-radius: 0.5em;
+    background: var(--hover-bg);
+    font: 0.75rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 24rem;
+    overflow: auto;
+  }
+  #notice { margin-bottom: 1rem; }
+  .credits { font-size: 0.875rem; color: var(--sub); padding: 0 2rem; }
+
+  @media (max-width: 1100px) {
+    .app { grid-template-columns: 1fr; }
+    aside { position: static; padding: 3rem 2rem 0; }
+    main { border-left: 0; padding: 2rem 0 3rem; }
+    nav { display: none; }
+  }
+  @media (max-width: 600px) {
+    h1 { font-size: 3rem; }
+    aside { padding: 2rem 1rem 0; }
+    .info { font-size: 1.3rem; padding: 0 1rem; }
+    h2, .credits { padding: 0 1rem; }
+    .row { grid-template-columns: 1fr; gap: 0.6rem; padding: 1.2em 1rem; }
+    pre { margin: 0 1rem; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1 id="project">deployctl</h1>
+    <p class="position" id="subtitle">Releases on your VPS</p>
+    <div class="buttons">
+      <a class="pill" id="visit" target="_blank" rel="noopener noreferrer" hidden>Visit site ↗</a>
+      <button class="pill" id="refresh" type="button">Refresh</button>
+    </div>
+    <nav>
+      <a href="#overview" class="active">▪ overview</a>
+      <a href="#releases">▴ releases</a>
+      <a href="#logs">• logs</a>
+    </nav>
+  </aside>
+  <main>
+    <section id="overview"><p class="info" id="summary">Connecting to your VPS…</p></section>
+    <section id="releases">
+      <h2>Releases</h2>
+      <pre id="notice" role="status" hidden></pre>
+      <div id="rows"></div>
+    </section>
+    <section id="logs">
+      <h2>Logs</h2>
+      <pre id="log">Loading…</pre>
+    </section>
+    <p class="credits">Served from your own machine by deployctl.</p>
+  </main>
+</div>
+<script>
+  const TOKEN = "__TOKEN__";
+  const $ = (id) => document.getElementById(id);
+
+  // every value from the server is set as text, never as HTML
+  function el(tag, className, ...children) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.append(...children);
+    return node;
+  }
+
+  async function api(path, body) {
+    const response = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: { "X-Deployctl-Token": TOKEN, ...(body && { "Content-Type": "application/json" }) },
+      body: body && JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "The dashboard request failed.");
+    return data;
+  }
+
+  const shortName = (release) => release.split("-")[2] || release;
+
+  function ago(date) {
+    const seconds = Math.max(0, (Date.now() - date) / 1000);
+    const units = [["day", 86400], ["hour", 3600], ["minute", 60]];
+    for (const [unit, size] of units) {
+      const count = Math.floor(seconds / size);
+      if (count >= 1) return `${count} ${unit}${count > 1 ? "s" : ""} ago`;
+    }
+    return "just now";
+  }
+
+  function summary(data) {
+    const strong = (text) => el("strong", "", text);
+    const current = data.releases.find((row) => row.current);
+    const parts = [strong(data.project)];
+    if (!current) {
+      parts.push(" has no releases yet. Run ", strong("deployctl deploy"), " and they'll show up here.");
+    } else {
+      parts.push(data.running ? " is running " : " is ", strong(data.running ? shortName(current.release) : "not running"));
+      if (current.at) {
+        parts.push(data.running ? ", released " : ". The last release was ", strong(ago(new Date(current.at))));
+      }
+      parts.push(".");
+      const last = data.releases.find((row) => row.result);
+      if (last) parts.push(" The last deploy ", strong(last.result), ".");
+    }
+    $("summary").className = "info";
+    $("summary").replaceChildren(...parts);
+  }
+
+  const ACTIONS = { run: "Deployed", rollback: "Rolled back to", discard: "Discarded before getting traffic" };
+
+  function releaseRow(row) {
+    const date = row.at ? new Date(row.at) : null;
+    const when = el("div", "when", date ? ago(date) : "unknown");
+    if (date) when.append(el("small", "", date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })));
+
+    const title = el("div", "title", shortName(row.release));
+    if (row.current) title.append(el("span", "now", "current"));
+
+    const desc = el("div", "desc");
+    if (row.result) desc.append(el("span", `dot ${row.result === "passed" ? "passed" : "failed"}`));
+    desc.append(ACTIONS[row.action] + (row.result ? ` · ${row.result}` : ""));
+
+    const tags = el("div", "tags", el("span", "tag", row.release));
+    if (row.release.endsWith("-dirty")) tags.append(el("span", "tag", "uncommitted changes"));
+    if (row.available && !row.current) tags.append(rollbackButton(row.release));
+
+    return el("div", "row", when, el("div", "", title, desc, tags));
+  }
+
+  // first click arms the button, second click rolls back
+  function rollbackButton(release) {
+    const button = el("button", "pill", "Roll back");
+    button.type = "button";
+    let timer;
+    button.addEventListener("click", async () => {
+      if (!button.classList.contains("confirm")) {
+        button.classList.add("confirm");
+        button.textContent = "Click again to confirm";
+        timer = setTimeout(() => {
+          button.classList.remove("confirm");
+          button.textContent = "Roll back";
+        }, 4000);
+        return;
+      }
+      clearTimeout(timer);
+      document.querySelectorAll("#rows button").forEach((other) => (other.disabled = true));
+      button.textContent = "Rolling back…";
+      let message;
+      try {
+        const result = await api("/api/rollback", { release });
+        message = result.output || (result.ok ? "Rolled back." : "Rollback failed.");
+      } catch (error) {
+        message = error.message;
+      }
+      $("notice").textContent = message;
+      $("notice").hidden = false;
+      load();
+    });
+    return button;
+  }
+
+  async function load() {
+    $("refresh").disabled = true;
+    try {
+      const data = await api("/api/overview");
+      document.title = `${data.project} · deployctl`;
+      $("project").textContent = data.project;
+      $("subtitle").textContent = data.domain
+        ? `Releases for ${data.domain}, using the ${data.strategy} strategy`
+        : `Releases on your VPS, using the ${data.strategy} strategy`;
+      if (data.domain) {
+        $("visit").href = `https://${data.domain}`;
+        $("visit").hidden = false;
+      }
+      summary(data);
+      $("rows").replaceChildren(...data.releases.map(releaseRow));
+      const { logs } = await api("/api/logs");
+      $("log").textContent = logs || "No logs from the running container.";
+      $("log").scrollTop = $("log").scrollHeight;
+    } catch (error) {
+      $("summary").className = "info error";
+      $("summary").textContent = error.message;
+      $("rows").replaceChildren();
+      $("log").textContent = "Unavailable.";
+    } finally {
+      $("refresh").disabled = false;
+    }
+  }
+
+  // highlight the section being read
+  const links = [...document.querySelectorAll("nav a")];
+  addEventListener("scroll", () => {
+    const atBottom = innerHeight + scrollY >= document.body.scrollHeight - 2;
+    let active = atBottom ? links[links.length - 1] : links[0];
+    if (!atBottom) {
+      for (const link of links) {
+        if (document.querySelector(link.hash).getBoundingClientRect().top < innerHeight / 3) active = link;
+      }
+    }
+    links.forEach((link) => link.classList.toggle("active", link === active));
+  });
+
+  $("refresh").addEventListener("click", load);
+  load();
+</script>
+</body>
+</html>
