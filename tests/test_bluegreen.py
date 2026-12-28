@@ -59,3 +59,76 @@ def test_first_blue_green_release_avoids_the_old_single_container(monkeypatch, t
     bluegreen.start(client, cfg, "myapp:r1", "r1")
 
     assert "--name myapp-green -p 127.0.0.1:3001:3000" in ran[-1]
+
+
+SITE = "server {\n    listen 443 ssl; # managed by Certbot\n    location / { proxy_pass http://127.0.0.1:3000; }\n}\n"
+
+
+def switching(monkeypatch, tmp_path, nginx_ok=True):
+    """a live release on blue, a pending one on green, and an nginx site in tmp_path"""
+    client, cfg, ran = setup(monkeypatch, tmp_path)
+    (tmp_path / "sites-available").mkdir()
+    site = tmp_path / "sites-available" / "myapp"
+    site.write_text(SITE)
+    monkeypatch.setattr(bluegreen, "NGINX_DIR", str(tmp_path))
+    monkeypatch.setattr(bluegreen, "STAGING_DIR", str(tmp_path))
+
+    def run(client, cmd):
+        ran.append(cmd)
+        if cmd.startswith("sudo mv"):
+            _, _, source, target = cmd.split()
+            (tmp_path / source).rename(target)
+        return nginx_ok or cmd != "sudo nginx -t"
+
+    def read(client, cmd):
+        if cmd.startswith("docker container inspect"):
+            return "sha256:new"
+        if cmd.startswith("test -e"):
+            return ""
+        return site.read_text().strip() if cmd.startswith("cat") else None
+
+    monkeypatch.setattr(bluegreen, "run_remote", run)
+    monkeypatch.setattr(bluegreen, "read_remote", read)
+    bluegreen.write_state(client, cfg, {"live": "blue", "pending": {"slot": "green", "release": "r2"}})
+    return client, cfg, ran, site
+
+
+def test_switch_moves_only_the_port_and_retires_the_old_container(monkeypatch, tmp_path):
+    client, cfg, ran, site = switching(monkeypatch, tmp_path)
+
+    assert bluegreen.switch(client, cfg)
+
+    assert site.read_text() == SITE.replace(":3000", ":3001")  # certbot's lines survive
+    assert "docker tag sha256:new myapp:latest" in ran
+    assert any("docker stop myapp-blue myapp" in cmd for cmd in ran)
+    state = bluegreen.read_state(client, cfg)
+    assert (state["live"], state["pending"]) == ("green", None)
+
+
+def test_rejected_nginx_config_is_restored_and_traffic_stays(monkeypatch, tmp_path):
+    client, cfg, ran, site = switching(monkeypatch, tmp_path, nginx_ok=False)
+
+    assert bluegreen.switch(client, cfg) is False
+
+    assert site.read_text() == SITE
+    assert not any("docker stop" in cmd or "docker tag" in cmd for cmd in ran)
+    assert bluegreen.read_state(client, cfg)["live"] == "blue"
+
+
+def test_discard_removes_only_the_waiting_container(monkeypatch, tmp_path):
+    client, cfg, ran, site = switching(monkeypatch, tmp_path)
+
+    assert bluegreen.discard(client, cfg)
+
+    assert ran == ['bash -c "docker rm -f myapp-green || true"']
+    assert site.read_text() == SITE
+    assert bluegreen.read_state(client, cfg)["pending"] is None
+
+
+def test_point_at_leaves_other_ports_alone():
+    cfg = {"blue": 3000, "green": 3001}
+    text = "proxy_pass http://localhost:3001; # http://127.0.0.1:30000 http://127.0.0.1:5432"
+
+    updated, changed = bluegreen.point_at(text, cfg, 3000)
+
+    assert changed == 1 and "localhost:3000;" in updated and ":30000" in updated and ":5432" in updated

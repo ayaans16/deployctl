@@ -10,15 +10,20 @@ what's live and what's waiting is kept on the VPS in
 """
 
 import json
+import re
 
 from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigException
 
 from app.paths import resource_path
-from app.releases import history_file
+from app.releases import history_file, record
 from app.vps import read_remote, run_remote
 
 STRATEGIES = ("recreate", "blue-green")
+NGINX_DIR = "/etc/nginx"
+STAGING_DIR = "/tmp"
+# time for nginx to finish requests already sent to the old container
+DRAIN_SECONDS = 5
 
 
 def _parse_config():
@@ -130,3 +135,107 @@ def health_port(client, cfg):
     state = read_state(client, cfg)
     slot = state["pending"]["slot"] if state["pending"] else state["live"]
     return cfg[slot or "blue"]
+
+
+def point_at(text, cfg, port):
+    """move any proxy address for either slot to port. returns (text, number changed)"""
+    return re.subn(rf"\b(127\.0\.0\.1|localhost|0\.0\.0\.0):({cfg['blue']}|{cfg['green']})\b", rf"\g<1>:{port}", text)
+
+
+def _site_path(cfg):
+    return f"{NGINX_DIR}/sites-available/{cfg['name']}"
+
+
+def site_exists(client, cfg):
+    return read_remote(client, f"test -e {_site_path(cfg)}") is not None
+
+
+def read_site(client, cfg):
+    text = read_remote(client, f"cat {_site_path(cfg)}")
+    return None if text is None else text + "\n"
+
+
+def _move_into_place(client, cfg, text):
+    staged = f"{STAGING_DIR}/{cfg['name']}.conf"
+    sftp = client.open_sftp()
+    try:
+        with sftp.open(staged, "w") as handle:
+            handle.write(text)
+    finally:
+        sftp.close()
+    return run_remote(client, f"sudo mv {staged} {_site_path(cfg)}")
+
+
+def install_site(client, cfg, text, previous=None):
+    """put a site config live, restoring the previous one if nginx rejects it"""
+    if not _move_into_place(client, cfg, text):
+        return False
+
+    enabled = f"{NGINX_DIR}/sites-enabled/{cfg['name']}"
+    ok = (
+        run_remote(client, f"sudo ln -sf {_site_path(cfg)} {enabled}")
+        and run_remote(client, "sudo nginx -t")
+        and run_remote(client, "sudo systemctl reload nginx")
+    )
+    if not ok and previous is not None:
+        _move_into_place(client, cfg, previous)
+    return ok
+
+
+def switch(client, cfg, action="run"):
+    """send traffic to the waiting release, then retire the old container"""
+    state = read_state(client, cfg)
+    pending = state["pending"]
+    if not pending:
+        print("Nothing is waiting to go live.")
+        return True
+
+    slot = pending["slot"]
+    name = _container(cfg, slot)
+    image = read_remote(client, f"docker container inspect --format '{{{{.Image}}}}' {name}")
+    if not image:
+        print(f"{name} is missing, run the release again.")
+        return False
+
+    serving = site_exists(client, cfg)
+    if serving:
+        site = read_site(client, cfg)
+        updated, changed = point_at(site or "", cfg, cfg[slot])
+        if not changed:
+            print(f"The nginx config on the VPS doesn't proxy to port {cfg['blue']} or {cfg['green']}.")
+            return False
+        if not install_site(client, cfg, updated, previous=site):
+            print("nginx could not switch over, traffic has not moved.")
+            return False
+
+    # :latest is always what's live and :previous what was live before it
+    project = cfg["name"]
+    run_remote(client, f'bash -c "docker tag {project}:latest {project}:previous || true"')
+    if not run_remote(client, f"docker tag {image} {project}:latest"):
+        print(f"Warning: could not tag {project}:latest")
+
+    old = f"{_container(cfg, 'green' if slot == 'blue' else 'blue')} {project}"
+    drain = DRAIN_SECONDS if serving else 0
+    run_remote(client, f'bash -c "sleep {drain}; docker stop {old}; docker rm {old}; true"')
+
+    state.update(live=slot, pending=None)
+    write_state(client, cfg, state)
+    record(client, cfg["path"], project, action, pending["release"])
+    print(f"{pending['release']} is now live on port {cfg[slot]}")
+    return True
+
+
+def discard(client, cfg):
+    """remove a release that never got traffic"""
+    state = read_state(client, cfg)
+    pending = state["pending"]
+    if not pending:
+        return False
+
+    name = _container(cfg, pending["slot"])
+    run_remote(client, f'bash -c "docker rm -f {name} || true"')
+    state["pending"] = None
+    write_state(client, cfg, state)
+    record(client, cfg["path"], cfg["name"], "discard", pending["release"])
+    print(f"Removed {pending['release']}. Traffic never left the live release.")
+    return True

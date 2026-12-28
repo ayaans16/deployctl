@@ -110,3 +110,16 @@ def test_find_release_matches_ids_and_shas():
     assert releases.find_release(available, "bbbb222f0e1d2c3") == "20260102-000000-bbbb222"  # full sha
     assert releases.find_release(available, "bbb") is None  # too short to be safe
     assert releases.find_release(available, "dddd444") is None
+
+
+def test_a_discarded_release_is_listed_but_never_current():
+    entries = [
+        {"action": "run", "release": "r1"},
+        {"action": "discard", "release": "r2"},
+        {"action": "deploy", "release": "r2", "result": "failed at health_check"},
+    ]
+
+    newest, older = releases.format_history(entries).splitlines()[1:]
+
+    assert newest.startswith(" ") and "discard" in newest and newest.endswith("failed at health_check")
+    assert older.startswith("*")

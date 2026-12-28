@@ -133,15 +133,16 @@ def read(client, path_for_project, project_name):
 
 
 def format_history(entries, limit=20):
-    """a table of runs and rollbacks, newest first. "*" marks what is running now."""
-    rows = [e for e in entries if e.get("action") in ("run", "rollback")]
+    """a table of releases, newest first. "*" marks what is running now."""
+    rows = [e for e in entries if e.get("action") in ("run", "rollback", "discard")]
     results = {e.get("release"): e.get("result") for e in entries if e.get("action") == "deploy"}
     lines = [f"  {'WHEN (UTC)':<16}  {'ACTION':<8}  {'RELEASE':<36}  RESULT"]
-    for index, entry in enumerate(reversed(rows[-limit:])):
-        marker = "*" if index == 0 else " "
+    current = next((e for e in reversed(rows) if e["action"] != "discard"), None)
+    for entry in reversed(rows[-limit:]):
+        marker = "*" if entry is current else " "
         when = entry.get("at", "")[:16].replace("T", " ")
         release = entry.get("release", "?")
-        result = results.get(release, "") if entry["action"] == "run" else ""
+        result = "" if entry["action"] == "rollback" else results.get(release, "")
         lines.append(f"{marker} {when:<16}  {entry['action']:<8}  {release:<36}  {result}".rstrip())
     return "\n".join(lines)
 
