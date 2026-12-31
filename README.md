@@ -121,6 +121,9 @@ Your app gets two containers, `<project>-blue` on `port` and `<project>-green` o
 > [!IMPORTANT]
 > `nginx.conf` must `proxy_pass` to `http://127.0.0.1:<port>`. deployctl changes that port for you on the VPS.
 
+> [!CAUTION]
+> nginx has to be what serves your app. If the VPS uses another proxy, such as Caddy or Traefik, stay on `recreate`. deployctl won't retire a live container when there's no nginx site for it.
+
 - Both ports must be free on the VPS. They are bound to `127.0.0.1`, so the app is only reachable through nginx.
 - If `nginx.conf` hasn't changed, the copy on the VPS is kept, along with certbot's HTTPS settings.
 - The first blue-green deploy, and any deploy where you edit `nginx.conf`, uploads it again. HTTPS can drop briefly until the `ssl` stage finishes.
