@@ -38,10 +38,11 @@ def load_config():
 
 def check_port(client, port, retries=10, delay_seconds=2):
     """poll localhost:port on the VPS until it responds"""
+    # single quotes, so $(seq) runs inside bash and isn't expanded by the login shell first
     check_cmd = (
-        f'bash -c "for i in $(seq 1 {retries}); do '
-        f'curl -sf -o /dev/null http://localhost:{port} && exit 0; '
-        f'sleep {delay_seconds}; done; exit 1"'
+        f"bash -c 'for i in $(seq 1 {retries}); do "
+        f"curl -sf -o /dev/null http://localhost:{port} && exit 0; "
+        f"sleep {delay_seconds}; done; exit 1'"
     )
 
     if not run_remote(client, check_cmd):
