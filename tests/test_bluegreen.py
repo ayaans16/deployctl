@@ -115,6 +115,28 @@ def test_rejected_nginx_config_is_restored_and_traffic_stays(monkeypatch, tmp_pa
     assert bluegreen.read_state(client, cfg)["live"] == "blue"
 
 
+def test_switch_refuses_to_retire_a_live_release_nginx_is_not_serving(monkeypatch, tmp_path):
+    client, cfg, ran, site = switching(monkeypatch, tmp_path)
+    read = bluegreen.read_remote
+    monkeypatch.setattr(bluegreen, "read_remote", lambda c, cmd: None if cmd.startswith("test -e") else read(c, cmd))
+
+    assert bluegreen.switch(client, cfg) is False
+
+    assert ran == []
+    state = bluegreen.read_state(client, cfg)
+    assert (state["live"], state["pending"]["release"]) == ("blue", "r2")
+
+
+def test_first_ever_switch_does_not_need_an_nginx_site(monkeypatch, tmp_path):
+    client, cfg, ran, site = switching(monkeypatch, tmp_path)
+    bluegreen.write_state(client, cfg, {"live": None, "pending": {"slot": "blue", "release": "r1"}})
+    monkeypatch.setattr(bluegreen, "read_remote", lambda c, cmd: "sha256:new" if "{{.Image}}" in cmd else None)
+
+    assert bluegreen.switch(client, cfg)
+
+    assert bluegreen.read_state(client, cfg)["live"] == "blue"
+
+
 def test_discard_removes_only_the_waiting_container(monkeypatch, tmp_path):
     client, cfg, ran, site = switching(monkeypatch, tmp_path)
 

@@ -199,6 +199,11 @@ def switch(client, cfg, action="run"):
         return False
 
     serving = site_exists(client, cfg)
+    # without a site, something other than nginx may be sending traffic to the live
+    # container (or nginx was never set up), so removing it could take the app offline
+    if not serving and (state["live"] or _has_container(client, cfg["name"])):
+        print(f"No nginx site for {cfg['name']} on the VPS, so traffic can't be moved. The live release was kept.")
+        return False
     if serving:
         site = read_site(client, cfg)
         updated, changed = point_at(site or "", cfg, cfg[slot])
@@ -273,7 +278,10 @@ def rollback(client, cfg, healthy, to=None):
         print(f"{release} did not pass its health check.")
         discard(client, cfg)
         return False
-    return switch(client, cfg, action="rollback")
+    if not switch(client, cfg, action="rollback"):
+        discard(client, cfg)
+        return False
+    return True
 
 
 def check_local_nginx(cfg):
