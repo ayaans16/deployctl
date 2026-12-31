@@ -4,7 +4,7 @@ version = "0.1.0"
 dependencies = ["pyhocon", "paramiko", "python-dotenv"]
 
 [project.optional-dependencies]
-dashboard = ["fastapi>=0.100", "uvicorn>=0.23"]
+dashboard = ["fastapi>=0.169.1", "uvicorn>=0.23"]
 dev = ["pytest>=9.2.0", "ruff>=0.17.8"]
 
 [project.scripts]
