@@ -94,11 +94,17 @@ def gather():
     values["port"] = ask("  Port your app listens on", "3000", _valid_port)
     values["path_for_project"] = ask("  Parent directory on the VPS", "~/apps/", _no_spaces)
 
+    values["strategy"] = "recreate"
     if values["how_to_run"] == "linux":
         values["setup_command"] = ask("  Setup command (installs dependencies)")
         values["start_command"] = ask("  Start command")
     else:
         values["setup_command"] = values["start_command"] = "true"
+        values["strategy"] = ask(
+            "  Replace the container (recreate) or deploy with zero downtime (blue-green)?",
+            "recreate",
+            _choice("recreate", "blue-green"),
+        )
 
     print("\nTests")
     values["unit_test_folder"] = ask("  Unit test folder", "tests", _no_spaces)
@@ -132,6 +138,10 @@ def render_conf(v):
 
     # how the app runs on the VPS: "docker" or "linux" (a GNU screen session)
     how_to_run = {_q(v["how_to_run"])}
+
+    # "recreate" replaces the container; "blue-green" (docker only) switches nginx to a
+    # new container once it's healthy, using port + 1 as the standby port
+    strategy = {_q(v["strategy"])}
 
     # setup_command and start_command are only used when how_to_run = "linux"
     setup_command = {_q(v["setup_command"])}
@@ -211,6 +221,9 @@ def run_init():
 
     print("\nNext steps:")
     print(f"  - make sure {values['nginx_config_filename']} exists in this directory (your nginx server block)")
+    if values["strategy"] == "blue-green":
+        port = int(values["port"])
+        print(f"  - it must proxy_pass to http://127.0.0.1:{port}, and port {port + 1} must be free")
     if values["how_to_run"] == "docker":
         print("  - docker mode needs a Dockerfile in this directory")
     print("  - run `deployctl deploy`, or try one stage at a time (`deployctl lint`, `deployctl sync`, ...)")

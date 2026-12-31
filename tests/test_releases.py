@@ -1,9 +1,9 @@
 import json
 import subprocess
 from datetime import datetime, timezone
-from unittest.mock import MagicMock
 
 from app import releases
+from tests.fakes import fake_client
 
 NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
@@ -34,28 +34,6 @@ def test_release_id_without_git(monkeypatch, tmp_path):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
 
     assert releases.new_release_id(NOW) == "20260102-030405-nogit"
-
-
-class FakeSFTP:
-    """just enough of paramiko's SFTPClient, backed by a local directory as $HOME"""
-
-    def __init__(self, home):
-        self.home = str(home)
-
-    def normalize(self, path):
-        return self.home
-
-    def open(self, path, mode):
-        return open(path, {"r": "rb", "a": "a"}[mode])
-
-    def close(self):
-        pass
-
-
-def fake_client(home):
-    client = MagicMock()
-    client.open_sftp.side_effect = lambda: FakeSFTP(home)
-    return client
 
 
 def test_record_appends_next_to_the_project_directory(tmp_path):
@@ -132,3 +110,16 @@ def test_find_release_matches_ids_and_shas():
     assert releases.find_release(available, "bbbb222f0e1d2c3") == "20260102-000000-bbbb222"  # full sha
     assert releases.find_release(available, "bbb") is None  # too short to be safe
     assert releases.find_release(available, "dddd444") is None
+
+
+def test_a_discarded_release_is_listed_but_never_current():
+    entries = [
+        {"action": "run", "release": "r1"},
+        {"action": "discard", "release": "r2"},
+        {"action": "deploy", "release": "r2", "result": "failed at health_check"},
+    ]
+
+    newest, older = releases.format_history(entries).splitlines()[1:]
+
+    assert newest.startswith(" ") and "discard" in newest and newest.endswith("failed at health_check")
+    assert older.startswith("*")

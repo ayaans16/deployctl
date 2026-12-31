@@ -96,3 +96,13 @@ def test_deploy_result_is_logged_against_the_release(monkeypatch):
     cli.run_deploy()
 
     assert logged == [("r1", None), ("r2", "nginx")]
+
+
+def test_blue_green_adds_a_switch_stage_after_the_health_check(monkeypatch):
+    steps, _ = _steps(("run", True), ("health_check", True), ("nginx", True))
+    monkeypatch.setattr(cli, "STEPS", steps)
+
+    monkeypatch.setattr(cli, "get_strategy", lambda: "recreate")
+    assert [name for name, _ in cli.pipeline()] == ["run", "health_check", "nginx"]
+    monkeypatch.setattr(cli, "get_strategy", lambda: "blue-green")
+    assert [name for name, _ in cli.pipeline()] == ["run", "health_check", "switch", "nginx"]
