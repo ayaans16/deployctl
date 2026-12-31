@@ -1,3 +1,4 @@
+import subprocess
 from unittest.mock import MagicMock
 
 from app import health
@@ -42,3 +43,17 @@ def test_health_check_fails_when_curl_never_succeeds(monkeypatch, tmp_path):
 def test_health_check_fails_cleanly_without_config(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     assert health.health_check() is False
+
+
+def test_health_check_command_survives_the_remote_shell(monkeypatch, tmp_path):
+    """the VPS runs the command through a shell first, so run it through one here"""
+    curl = tmp_path / "curl"
+    curl.write_text('#!/bin/sh\nexit 0\n')
+    curl.chmod(0o755)
+    commands = []
+    monkeypatch.setattr(health, "run_remote", lambda client, cmd: commands.append(cmd) or True)
+    health.check_port(None, 3000, retries=3, delay_seconds=0)
+
+    done = subprocess.run(["sh", "-c", commands[0]], env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, capture_output=True)
+
+    assert done.returncode == 0, done.stderr.decode()
