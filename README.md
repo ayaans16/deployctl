@@ -88,6 +88,7 @@ All the work is done using two files: the standard `.env` file and a special `de
 | `deployctl ssl` | Runs pipeline to install certbot and generate an SSL certificate |
 | `deployctl rollback` | Rolls back to the previously deployed version |
 | `deployctl rollback --to <release>` | Switches to any release still on your VPS, by release id or git sha (docker mode) |
+| `deployctl dashboard` | Local web dashboard with releases, logs and rollback (docker mode) |
 | `deployctl history` | Lists the releases on your VPS and how each deploy ended (docker mode) |
 
 ---
@@ -124,3 +125,22 @@ Your app gets two containers, `<project>-blue` on `port` and `<project>-green` o
 - If `nginx.conf` hasn't changed, the copy on the VPS is kept, along with certbot's HTTPS settings.
 - The first blue-green deploy, and any deploy where you edit `nginx.conf`, uploads it again. HTTPS can drop briefly until the `ssl` stage finishes.
 - Your app should finish open requests when it receives `SIGTERM`.
+
+---
+## Dashboard
+A local web page showing your releases and the running container's logs, with a rollback button. It needs extra packages, so install from a clone:
+
+```bash
+pip install -e ".[dashboard]"
+```
+
+Then run it from your project's folder, the one with `deployctl.conf` and `.env`:
+
+```bash
+deployctl dashboard
+```
+
+It listens on `127.0.0.1:8765` only; use `--port` to change the port. It isn't available through the Docker image or the Homebrew formula yet.
+
+> [!WARNING]
+> Anyone who can use your browser session on this machine can roll your app back. Don't expose the port to a network.

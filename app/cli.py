@@ -185,6 +185,14 @@ def run_deploy():
         log_deploy(release)
     return True
 
+def run_dashboard(port):
+    try:
+        from app.dashboard import serve  # optional dependencies, so imported only when needed
+    except ImportError:
+        print("The dashboard needs extra packages. Install them with: pip install 'deployctl[dashboard]'")
+        return False
+    return serve(port)
+
 def main():
     parser = argparse.ArgumentParser(prog="deployctl", description="zero-touch deployment CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -196,6 +204,8 @@ def main():
     subparsers.add_parser("health", help="Verify the app is responding on its port")
     subparsers.add_parser("switch", help="Send traffic to the newly started release (blue-green)")
     subparsers.add_parser("nginx", help="Push the nginx config and reload")
+    dashboard_parser = subparsers.add_parser("dashboard", help="Open a local web dashboard (docker mode)")
+    dashboard_parser.add_argument("--port", type=int, default=8765, help="local port (default: 8765)")
     subparsers.add_parser("ssl", help="Install certbot and generate an SSL certificate")
     rollback_parser = subparsers.add_parser("rollback", help="Roll back to the previously deployed version")
     rollback_parser.add_argument("--to", metavar="RELEASE", help="release id or git sha to run (docker mode)")
@@ -217,6 +227,7 @@ def main():
         "ssl": ssl_certs,
         "rollback": lambda: rollback(getattr(args, "to", None)),
         "history": show_history,
+        "dashboard": lambda: run_dashboard(args.port),
         "deploy": run_deploy,
     }
 

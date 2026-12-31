@@ -132,18 +132,31 @@ def read(client, path_for_project, project_name):
     return entries
 
 
-def format_history(entries, limit=20):
-    """a table of releases, newest first. "*" marks what is running now."""
+def history_rows(entries):
+    """runs, rollbacks and discards, newest first, with deploy results and what's current"""
     rows = [e for e in entries if e.get("action") in ("run", "rollback", "discard")]
     results = {e.get("release"): e.get("result") for e in entries if e.get("action") == "deploy"}
-    lines = [f"  {'WHEN (UTC)':<16}  {'ACTION':<8}  {'RELEASE':<36}  RESULT"]
     current = next((e for e in reversed(rows) if e["action"] != "discard"), None)
-    for entry in reversed(rows[-limit:]):
-        marker = "*" if entry is current else " "
-        when = entry.get("at", "")[:16].replace("T", " ")
-        release = entry.get("release", "?")
-        result = "" if entry["action"] == "rollback" else results.get(release, "")
-        lines.append(f"{marker} {when:<16}  {entry['action']:<8}  {release:<36}  {result}".rstrip())
+    return [
+        {
+            "at": entry.get("at", ""),
+            "action": entry["action"],
+            "release": entry.get("release", "?"),
+            "result": "" if entry["action"] == "rollback" else results.get(entry.get("release"), ""),
+            "current": entry is current,
+        }
+        for entry in reversed(rows)
+    ]
+
+
+def format_history(entries, limit=20):
+    """a table of releases, newest first. "*" marks what is running now."""
+    lines = [f"  {'WHEN (UTC)':<16}  {'ACTION':<8}  {'RELEASE':<36}  RESULT"]
+    for row in history_rows(entries)[:limit]:
+        marker = "*" if row["current"] else " "
+        when = row["at"][:16].replace("T", " ")
+        line = f"{marker} {when:<16}  {row['action']:<8}  {row['release']:<36}  {row['result']}"
+        lines.append(line.rstrip())
     return "\n".join(lines)
 
 
