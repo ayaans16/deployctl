@@ -4,17 +4,21 @@ version = "0.1.0"
 dependencies = ["pyhocon", "paramiko", "python-dotenv"]
 
 [project.optional-dependencies]
+dashboard = ["fastapi>=0.100", "uvicorn>=0.23"]
 dev = ["pytest>=9.2.0", "ruff>=0.17.8"]
 
 [project.scripts]
 deployctl = "app.cli:main"
 
 [build-system]
-requires = ["setuptools>=84.2.1"]
+requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["static/*.html"]
 
 [tool.ruff]
 line-length = 120

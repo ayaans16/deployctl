@@ -84,3 +84,25 @@ def test_color_only_on_a_terminal_and_respects_no_color(monkeypatch):
 
     monkeypatch.setenv("NO_COLOR", "1")
     assert ui.paint("x", "green") == "x"
+
+
+def test_deploy_result_is_logged_against_the_release(monkeypatch):
+    logged = []
+    monkeypatch.setattr(cli, "log_deploy", lambda release, failed_stage=None: logged.append((release, failed_stage)))
+
+    monkeypatch.setattr(cli, "STEPS", [("run", lambda: "r1"), ("nginx", lambda: True)])
+    cli.run_deploy()
+    monkeypatch.setattr(cli, "STEPS", [("run", lambda: "r2"), ("nginx", lambda: False)])
+    cli.run_deploy()
+
+    assert logged == [("r1", None), ("r2", "nginx")]
+
+
+def test_blue_green_adds_a_switch_stage_after_the_health_check(monkeypatch):
+    steps, _ = _steps(("run", True), ("health_check", True), ("nginx", True))
+    monkeypatch.setattr(cli, "STEPS", steps)
+
+    monkeypatch.setattr(cli, "get_strategy", lambda: "recreate")
+    assert [name for name, _ in cli.pipeline()] == ["run", "health_check", "nginx"]
+    monkeypatch.setattr(cli, "get_strategy", lambda: "blue-green")
+    assert [name for name, _ in cli.pipeline()] == ["run", "health_check", "switch", "nginx"]

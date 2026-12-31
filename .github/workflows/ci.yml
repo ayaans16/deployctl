@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 jobs:
   test:
@@ -17,7 +16,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install deployctl with dev dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,dashboard]"
 
       - name: Lint
         run: ruff check app/ tests/
@@ -32,6 +31,13 @@ jobs:
 
       - name: Build image (smoke test only — not pushed)
         run: docker build -t deployctl:ci .
+
+      - name: Check releases can read the git commit inside the container
+        run: |
+          version=$(docker run --rm -v "$PWD:/workspace" --entrypoint python deployctl:ci \
+            -c "from app.releases import git_version; print(git_version())")
+          echo "$version"
+          test "$version" != nogit
 
   publish:
     needs: [test, docker-build]

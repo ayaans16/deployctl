@@ -11,6 +11,7 @@ nginx, screen, certbot — assumed already present, not auto-installed here).
 from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigMissingException
 
+from app import bluegreen
 from app.paths import resource_path
 from app.vps import establish_ssh_connection, run_remote
 
@@ -35,15 +36,8 @@ def load_config():
     return port
 
 
-def health_check(retries=10, delay_seconds=2):
-    port = load_config()
-    if port is None:
-        return False
-
-    client = establish_ssh_connection()
-    if not client:
-        return False
-
+def check_port(client, port, retries=10, delay_seconds=2):
+    """poll localhost:port on the VPS until it responds"""
     check_cmd = (
         f'bash -c "for i in $(seq 1 {retries}); do '
         f'curl -sf -o /dev/null http://localhost:{port} && exit 0; '
@@ -56,6 +50,26 @@ def health_check(retries=10, delay_seconds=2):
 
     print(f"Health check passed: app is responding on port {port}")
     return True
+
+
+def health_check(retries=10, delay_seconds=2):
+    port = load_config()
+    if port is None:
+        return False
+
+    slots = None
+    if bluegreen.get_strategy() == "blue-green":
+        slots = bluegreen.load_config()
+        if slots is None:
+            return False
+
+    client = establish_ssh_connection()
+    if not client:
+        return False
+
+    if slots:
+        port = bluegreen.health_port(client, slots)
+    return check_port(client, port, retries, delay_seconds)
 
 
 if __name__ == "__main__":

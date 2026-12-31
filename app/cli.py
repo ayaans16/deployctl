@@ -15,11 +15,13 @@ from pyhocon import ConfigFactory
 from pyhocon.exceptions import ConfigMissingException
 
 from app import ui
+from app.bluegreen import get_strategy, nginx_stage, switch_traffic
 from app.container import run_container
 from app.health import health_check
 from app.init_wizard import run_init
 from app.lint import run_unit_tests
 from app.paths import resource_path
+from app.releases import log_deploy, show_history
 from app.rollback import rollback
 from app.screen import create_screen
 from app.screen import load_config as load_screen_config
@@ -120,23 +122,40 @@ def run_app():
         print(f"Unknown core.how_to_run value: '{how_to_run}'. Must be 'docker' or 'linux'.")
         return False
 
+def apply_nginx():
+    return nginx_stage() if get_strategy() == "blue-green" else nginx_conf()
+
 STEPS = [
     ("lint", run_unit_tests),
     ("sync", sync_files),
     ("run", run_app),
     ("health_check", health_check),
-    ("nginx", nginx_conf),
+    ("nginx", apply_nginx),
     ("ssl", ssl_certs),
 ]
+
+def pipeline():
+    steps = list(STEPS)
+    if get_strategy() == "blue-green":
+        # traffic only moves once the new release is healthy
+        names = [name for name, _ in steps]
+        if "health_check" in names:
+            steps.insert(names.index("health_check") + 1, ("switch", switch_traffic))
+    return steps
 
 def run_deploy():
     results = []
     started = time.monotonic()
+    release = None
 
-    for index, (name, step) in enumerate(STEPS, start=1):
-        ui.stage_banner(index, len(STEPS), name)
+    steps = pipeline()
+    for index, (name, step) in enumerate(steps, start=1):
+        ui.stage_banner(index, len(steps), name)
         step_started = time.monotonic()
-        ok = bool(step())
+        result = step()
+        ok = bool(result)
+        if name == "run" and isinstance(result, str):
+            release = result  # docker mode returns the release id
         elapsed = time.monotonic() - step_started
         ui.stage_result(name, ok, elapsed)
         results.append((name, "passed" if ok else "failed", elapsed))
@@ -144,7 +163,7 @@ def run_deploy():
         if ok:
             continue
 
-        if name == "health_check":
+        if name in ("health_check", "switch"):
             print("Rolling back to the previous version...")
             rollback_started = time.monotonic()
             rolled_back = bool(rollback())
@@ -154,13 +173,25 @@ def run_deploy():
             if not rolled_back:
                 print("Rollback FAILED — manual intervention required.")
 
-        results.extend((later_name, "skipped", 0.0) for later_name, _ in STEPS[index:])
+        results.extend((later_name, "skipped", 0.0) for later_name, _ in steps[index:])
         ui.summary(results, time.monotonic() - started)
+        if release:
+            log_deploy(release, failed_stage=name)
         print("Aborting deployment.")
         return False
 
     ui.summary(results, time.monotonic() - started)
+    if release:
+        log_deploy(release)
     return True
+
+def run_dashboard(port):
+    try:
+        from app.dashboard import serve  # optional dependencies, so imported only when needed
+    except ImportError:
+        print("The dashboard needs extra packages. Install them with: pip install 'deployctl[dashboard]'")
+        return False
+    return serve(port)
 
 def main():
     parser = argparse.ArgumentParser(prog="deployctl", description="zero-touch deployment CLI")
@@ -171,9 +202,14 @@ def main():
     subparsers.add_parser("sync", help="Push the local project files to the VPS")
     subparsers.add_parser("run", help="Build/start the app (Docker or Linux screen, per config)")
     subparsers.add_parser("health", help="Verify the app is responding on its port")
+    subparsers.add_parser("switch", help="Send traffic to the newly started release (blue-green)")
     subparsers.add_parser("nginx", help="Push the nginx config and reload")
+    dashboard_parser = subparsers.add_parser("dashboard", help="Open a local web dashboard (docker mode)")
+    dashboard_parser.add_argument("--port", type=int, default=8765, help="local port (default: 8765)")
     subparsers.add_parser("ssl", help="Install certbot and generate an SSL certificate")
-    subparsers.add_parser("rollback", help="Roll back to the previously deployed version")
+    rollback_parser = subparsers.add_parser("rollback", help="Roll back to the previously deployed version")
+    rollback_parser.add_argument("--to", metavar="RELEASE", help="release id or git sha to run (docker mode)")
+    subparsers.add_parser("history", help="List the releases deployed to the VPS (docker mode)")
     subparsers.add_parser(
         "deploy", help="Run the full pipeline: lint -> sync -> run -> health_check -> nginx -> ssl"
     )
@@ -186,9 +222,12 @@ def main():
         "sync": sync_files,
         "run": run_app,
         "health": health_check,
-        "nginx": nginx_conf,
+        "nginx": apply_nginx,
+        "switch": switch_traffic,
         "ssl": ssl_certs,
-        "rollback": rollback,
+        "rollback": lambda: rollback(getattr(args, "to", None)),
+        "history": show_history,
+        "dashboard": lambda: run_dashboard(args.port),
         "deploy": run_deploy,
     }
 

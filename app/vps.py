@@ -34,7 +34,7 @@ def load_config():
 def establish_ssh_connection():
     ssh_client = paramiko.SSHClient()
 
-    load_dotenv()
+    load_dotenv(resource_path(".env"))
     VPS_IP = os.getenv('VPS_IP')
     VPS_USER = os.getenv('VPS_USER')
     VPS_PASSWORD = os.getenv('VPS_PASSWORD')
@@ -73,6 +73,15 @@ def establish_ssh_connection():
     return ssh_client
 
 # helper
+def read_remote(client, cmd):
+    """the command's output, or None if it failed"""
+    _stdin, stdout, _stderr = client.exec_command(cmd)
+    output = stdout.read().decode()
+    if stdout.channel.recv_exit_status() != 0:
+        return None
+    return output.strip()
+
+
 def run_remote(client, cmd):
     _stdin, stdout, stderr = client.exec_command(cmd)
     exit_status = stdout.channel.recv_exit_status()

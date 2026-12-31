@@ -82,7 +82,65 @@ All the work is done using two files: the standard `.env` file and a special `de
 | `deployctl lint` | Only runs the unit testing |
 | `deployctl sync` | Pushes local files to your VPS |
 | `deployctl run` | Starts the GNU screen or Docker |
+| `deployctl switch` | Sends traffic to a newly started release (blue-green) |
 | `deployctl health` | Health check and responsiveness on its port |
 | `deployctl nginx` | Pushes the Nginx config and reloads |
 | `deployctl ssl` | Runs pipeline to install certbot and generate an SSL certificate |
 | `deployctl rollback` | Rolls back to the previously deployed version |
+| `deployctl rollback --to <release>` | Switches to any release still on your VPS, by release id or git sha (docker mode) |
+| `deployctl dashboard` | Local web dashboard with releases, logs and rollback (docker mode) |
+| `deployctl history` | Lists the releases on your VPS and how each deploy ended (docker mode) |
+
+---
+## Releases (docker mode)
+Every build is tagged with a release id made from the UTC time and your git commit, such as `20260102-030405-abc1234`. A `-dirty` suffix means there were uncommitted changes, and `nogit` means the project isn't a git repository.
+
+Releases, rollbacks and deploy results are recorded on the VPS in `<path_for_project>/<project_name>.releases.jsonl`. Run `deployctl history` to see them; `*` marks what is running now. The newest 5 release images are kept and older ones are removed.
+
+A build that fails never becomes a release, so it isn't listed.
+
+To go back to a specific release, pass its id or git sha:
+
+```bash
+deployctl rollback --to abc1234
+```
+
+If several releases share a sha, the newest one is used.
+
+---
+## Zero-downtime deploys (blue-green)
+Docker mode only. Add this to `core` in `deployctl.conf`:
+
+```yaml
+  strategy = "blue-green"   # the default is "recreate"
+  standby_port = 3001       # optional, defaults to port + 1
+```
+
+Your app gets two containers, `<project>-blue` on `port` and `<project>-green` on `standby_port`. Each deploy starts the new release in the idle one, health checks it, then points nginx at it and removes the old container. If the health check fails, the new container is removed and the live one is never touched. `deployctl rollback` works the same way, so it has no downtime either.
+
+> [!IMPORTANT]
+> `nginx.conf` must `proxy_pass` to `http://127.0.0.1:<port>`. deployctl changes that port for you on the VPS.
+
+- Both ports must be free on the VPS. They are bound to `127.0.0.1`, so the app is only reachable through nginx.
+- If `nginx.conf` hasn't changed, the copy on the VPS is kept, along with certbot's HTTPS settings.
+- The first blue-green deploy, and any deploy where you edit `nginx.conf`, uploads it again. HTTPS can drop briefly until the `ssl` stage finishes.
+- Your app should finish open requests when it receives `SIGTERM`.
+
+---
+## Dashboard
+A local web page showing your releases and the running container's logs, with a rollback button. It needs extra packages, so install from a clone:
+
+```bash
+pip install -e ".[dashboard]"
+```
+
+Then run it from your project's folder, the one with `deployctl.conf` and `.env`:
+
+```bash
+deployctl dashboard
+```
+
+It listens on `127.0.0.1:8765` only; use `--port` to change the port. It isn't available through the Docker image or the Homebrew formula yet.
+
+> [!WARNING]
+> Anyone who can use your browser session on this machine can roll your app back. Don't expose the port to a network.
